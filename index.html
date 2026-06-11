@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Songho — Multijoueur en ligne</title>
+  <style>
+    :root {
+      --bg: #0d1117; --surface: #161b22; --surface2: #21262d;
+      --gold: #c9923a; --gold-light: #e8b96a; --gold-dim: #4a3520;
+      --cream: #e6d9c4; --cream-dim: #8b7355;
+      --red: #da3633; --green: #3fb950; --blue: #58a6ff;
+      --pit-size: 70px; --pit-gap: 10px;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg); color: var(--cream);
+      font-family: 'Georgia', serif;
+      min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px;
+    }
+    header { text-align: center; margin-bottom: 20px; }
+    header h1 { font-size: clamp(1.6rem, 4vw, 2.4rem); color: var(--gold-light); letter-spacing: 0.1em; }
+    header p { color: var(--cream-dim); font-size: 0.82rem; margin-top: 4px; }
+
+    /* ===== LOBBY / CONNEXION ===== */
+    #screen-lobby {
+      background: var(--surface); border: 1px solid var(--gold-dim);
+      border-radius: 12px; padding: 28px 32px; max-width: 420px; width: 100%;
+      text-align: center;
+    }
+    #screen-lobby h2 { color: var(--gold-light); margin-bottom: 20px; }
+    .form-group { margin-bottom: 14px; text-align: left; }
+    .form-group label { display: block; font-size: 0.8rem; color: var(--cream-dim); margin-bottom: 4px; }
+    .form-group input {
+      width: 100%; padding: 10px 14px; background: var(--surface2);
+      border: 1px solid var(--gold-dim); border-radius: 6px;
+      color: var(--cream); font-size: 1rem; font-family: 'Georgia', serif;
+    }
+    .form-group input:focus { outline: none; border-color: var(--gold); }
+    .sep { color: var(--cream-dim); font-size: 0.8rem; margin: 16px 0; }
+
+    /* ===== WAITING ROOM ===== */
+    #screen-waiting {
+      display: none; text-align: center; padding: 30px;
+      background: var(--surface); border: 1px solid var(--gold-dim);
+      border-radius: 12px; max-width: 380px; width: 100%;
+    }
+    .game-code {
+      font-size: 2.5rem; letter-spacing: 0.3em;
+      color: var(--gold-light); font-weight: bold;
+      margin: 16px 0; background: var(--surface2);
+      border: 2px dashed var(--gold-dim); border-radius: 8px;
+      padding: 12px;
+    }
+    .spinner {
+      width: 32px; height: 32px; border: 3px solid var(--gold-dim);
+      border-top-color: var(--gold); border-radius: 50%;
+      animation: spin 0.8s linear infinite; margin: 16px auto;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ===== JEU ===== */
+    #screen-game { display: none; flex-direction: column; align-items: center; width: 100%; }
+
+    .scores { display: flex; gap: 20px; margin-bottom: 14px; }
+    .score-card {
+      background: var(--surface); border: 1px solid var(--gold-dim);
+      border-radius: 8px; padding: 10px 20px; text-align: center; min-width: 110px;
+      transition: border-color 0.3s, box-shadow 0.3s;
+    }
+    .score-card.active { border-color: var(--gold); box-shadow: 0 0 14px rgba(201,146,58,0.35); }
+    .score-card .value { font-size: 1.8rem; font-weight: bold; color: var(--gold-light); }
+    .score-card .name { font-size: 0.85rem; }
+    #sc-north .name { color: #74b9ff; }
+    #sc-south .name { color: #fd79a8; }
+
+    /* Indicateur tour */
+    #turn-banner {
+      padding: 8px 20px; border-radius: 20px; font-size: 0.85rem;
+      margin-bottom: 12px; border: 1px solid var(--gold-dim);
+      background: var(--surface); min-width: 260px; text-align: center;
+    }
+
+    .board-wrapper {
+      background: linear-gradient(145deg, #1e1408, #120e04);
+      border: 2px solid var(--gold-dim); border-radius: 16px;
+      padding: 14px 18px; box-shadow: 0 4px 24px rgba(0,0,0,0.5);
+    }
+    .player-label { text-align: center; font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; }
+    .player-label.north { color: #74b9ff; }
+    .player-label.south { color: #fd79a8; }
+    .row { display: flex; gap: var(--pit-gap); justify-content: center; margin: 8px 0; }
+
+    .pit {
+      width: var(--pit-size); height: var(--pit-size); border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #3a2010, #1a0c04);
+      border: 2px solid var(--gold-dim);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      cursor: pointer; position: relative;
+      transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s;
+      user-select: none;
+    }
+    .pit:hover:not(.disabled):not(.empty) { transform: scale(1.08); border-color: var(--gold); }
+    .pit.legal { border-color: var(--gold); box-shadow: 0 0 10px rgba(201,146,58,0.5); animation: pulse 1.5s ease-in-out infinite; }
+    .pit.selected { border-color: #fdcb6e; transform: scale(1.1); box-shadow: 0 0 20px rgba(253,203,110,0.6); }
+    .pit.disabled { cursor: not-allowed; opacity: 0.45; }
+    .pit.empty { cursor: default; }
+    .pit.granary { border-color: #e17055; }
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 6px rgba(201,146,58,0.4); }
+      50%       { box-shadow: 0 0 16px rgba(201,146,58,0.8); }
+    }
+    .pit .seed-count { font-size: 1.2rem; font-weight: bold; color: var(--cream); }
+    .pit .pit-label  { font-size: 0.55rem; color: var(--cream-dim); margin-top: 2px; }
+
+    #message {
+      margin: 12px 0; padding: 9px 18px; border-radius: 7px;
+      font-size: 0.88rem; text-align: center; background: var(--surface);
+      border: 1px solid var(--gold-dim); max-width: 580px; width: 100%; min-height: 40px;
+    }
+    #message.info   { border-color: var(--gold); color: var(--gold-light); }
+    #message.error  { border-color: var(--red); color: #f85149; }
+    #message.action { border-color: var(--blue); color: var(--blue); }
+    #message.win    { border-color: var(--green); color: var(--green); font-weight: bold; }
+    #message.wait   { border-color: var(--cream-dim); color: var(--cream-dim); font-style: italic; }
+
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+    button {
+      background: var(--surface2); color: var(--cream); border: 1px solid var(--gold-dim);
+      border-radius: 6px; padding: 8px 16px; font-family: 'Georgia', serif;
+      font-size: 0.84rem; cursor: pointer; transition: background 0.2s;
+    }
+    button:hover { background: var(--gold-dim); border-color: var(--gold); }
+    button.primary { background: var(--gold-dim); border-color: var(--gold); }
+    button.primary:hover { background: var(--gold); color: var(--bg); }
+
+    /* ping indicator */
+    #ping-indicator {
+      position: fixed; bottom: 12px; right: 12px;
+      font-size: 0.72rem; color: var(--cream-dim);
+      background: var(--surface); padding: 4px 10px; border-radius: 20px;
+      border: 1px solid var(--gold-dim);
+    }
+    .ping-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+    .ping-dot.green { background: var(--green); }
+    .ping-dot.red   { background: var(--red); }
+
+    /* Modal */
+    #modal-overlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.8); z-index: 200;
+      align-items: center; justify-content: center;
+    }
+    #modal-overlay.show { display: flex; }
+    #modal {
+      background: var(--surface); border: 2px solid var(--gold);
+      border-radius: 14px; padding: 28px 36px; text-align: center; max-width: 360px;
+    }
+    #modal h2 { color: var(--gold-light); font-size: 1.6rem; margin-bottom: 10px; }
+    #modal .winner-name { font-size: 1.1rem; margin-bottom: 8px; }
+    #modal .final-scores { color: var(--cream-dim); font-size: 0.88rem; margin-bottom: 16px; }
+
+    @media (max-width: 560px) {
+      :root { --pit-size: 46px; --pit-gap: 6px; }
+      .pit .pit-label { display: none; }
+      .pit .seed-count { font-size: 0.9rem; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🌾 SONGHO</h1>
+  <p>Jeu traditionnel Ewondo/Bulu — Version Multijoueur en ligne</p>
+</header>
+
+<!-- ÉCRAN LOBBY -->
+<div id="screen-lobby">
+  <h2>Rejoindre ou créer une partie</h2>
+
+  <div class="form-group">
+    <label>Votre nom</label>
+    <input type="text" id="player-name" placeholder="Ex : Alice" maxlength="20" value="" />
+  </div>
+
+  <button class="primary" style="width:100%; margin-bottom:8px;" onclick="createGame_()">
+    ✨ Créer une nouvelle partie
+  </button>
+
+  <div class="sep">— ou rejoindre une partie existante —</div>
+
+  <div class="form-group">
+    <label>Code de la partie</label>
+    <input type="text" id="join-code" placeholder="Ex : ABC123" maxlength="6" style="text-transform:uppercase" />
+  </div>
+  <button class="primary" style="width:100%;" onclick="joinGame_()">
+    🚪 Rejoindre
+  </button>
+
+  <div id="lobby-error" style="color:#f85149; margin-top:12px; font-size:0.85rem;"></div>
+</div>
+
+<!-- SALLE D'ATTENTE -->
+<div id="screen-waiting">
+  <h2>En attente de l'adversaire…</h2>
+  <p style="color:var(--cream-dim); font-size:0.85rem;">Partagez ce code :</p>
+  <div class="game-code" id="waiting-code">------</div>
+  <div class="spinner"></div>
+  <p style="color:var(--cream-dim); font-size:0.82rem;">L'adversaire doit entrer ce code pour rejoindre.</p>
+  <button style="margin-top:16px;" onclick="cancelWaiting()">Annuler</button>
+</div>
+
+<!-- ÉCRAN DE JEU -->
+<div id="screen-game">
+
+  <div class="scores">
+    <div class="score-card" id="sc-north">
+      <div class="value" id="val-north">0</div>
+      <div class="name" id="name-north">♟ Nord</div>
+    </div>
+    <div class="score-card" id="sc-south">
+      <div class="value" id="val-south">0</div>
+      <div class="name" id="name-south">♟ Sud</div>
+    </div>
+  </div>
+
+  <div id="turn-banner">Chargement…</div>
+
+  <div class="board-wrapper">
+    <div style="text-align:center"><span class="player-label north" id="lbl-north">← Nord →</span></div>
+    <div class="row" id="row-north"></div>
+    <div class="row" id="row-south"></div>
+    <div style="text-align:center"><span class="player-label south" id="lbl-south">← Sud →</span></div>
+  </div>
+
+  <div id="message" class="info">Connexion…</div>
+
+  <div class="controls">
+    <button onclick="copyCode()">📋 Copier le code</button>
+    <button onclick="showRules_()">📖 Règles</button>
+    <button onclick="location.reload()">🔄 Quitter</button>
+  </div>
+</div>
+
+<!-- MODAL FIN -->
+<div id="modal-overlay">
+  <div id="modal">
+    <h2>🏆 Fin de Partie</h2>
+    <div class="winner-name" id="modal-winner"></div>
+    <div class="final-scores" id="modal-scores"></div>
+    <div class="reason" id="modal-reason" style="font-size:0.78rem; color:var(--cream-dim); margin-bottom:16px;"></div>
+    <button class="primary" onclick="location.reload()">🔄 Nouvelle partie</button>
+  </div>
+</div>
+
+<div id="ping-indicator">
+  <span class="ping-dot red" id="ping-dot"></span>
+  <span id="ping-text">Déconnecté</span>
+</div>
+
+<script src="engine.js"></script>
+<script>
+// ============================================================
+// INTERFACE VERSION 2 — Ajax multijoueur distant
+// Architecture : Client JS (engine.js) + Serveur PHP (server.php)
+// Polling toutes les 1.5s pour détecter les coups adverses.
+// ============================================================
+
+// ---- CONFIG ----
+// Modifiez cette URL selon votre hébergement
+const SERVER_URL = "server.php";   // même dossier sur XAMPP
+const POLL_INTERVAL = 1500;        // ms entre chaque poll
+
+// ---- ÉTAT LOCAL ----
+let myRole   = null;   // "north" | "south"
+let gameCode = null;
+let myName   = null;
+let gameState_v2 = null;
+let legalMoves_v2 = [];
+let lastMoveTs  = 0;
+let pollTimer   = null;
+let waitTimer   = null;
+let gameReady   = false;
+
+const PLAYER_NAMES_V2 = { north: "Nord", south: "Sud" };
+const PLAYER_COLORS_V2 = { north: "#74b9ff", south: "#fd79a8" };
+
+// ---- AJAX ----
+async function ajax(data) {
+  try {
+    const resp = await fetch(SERVER_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+    const json = await resp.json();
+    setPing(true);
+    return json;
+  } catch(e) {
+    setPing(false);
+    return { ok: false, error: "Erreur réseau : " + e.message };
+  }
+}
+
+// ---- LOBBY ----
+async function createGame_() {
+  const name = document.getElementById("player-name").value.trim() || "Joueur 1";
+  myName = name;
+  const res = await ajax({ action: "create", playerName: name });
+  if (!res.ok) { showLobbyError(res.error); return; }
+  gameCode = res.code;
+  myRole   = res.role; // "north"
+  document.getElementById("waiting-code").textContent = gameCode;
+  showScreen("waiting");
+  // Attendre que south rejoigne
+  waitTimer = setInterval(pollWaiting, 2000);
+}
+
+async function joinGame_() {
+  const code = document.getElementById("join-code").value.trim().toUpperCase();
+  if (!code) { showLobbyError("Entrez un code de partie."); return; }
+  const name = document.getElementById("player-name").value.trim() || "Joueur 2";
+  myName = name;
+  const res = await ajax({ action: "join", code, playerName: name });
+  if (!res.ok) { showLobbyError(res.error); return; }
+  gameCode = res.code;
+  myRole   = res.role; // "south"
+  showScreen("game");
+  startPolling();
+}
+
+async function pollWaiting() {
+  const res = await ajax({ action: "state", code: gameCode });
+  if (!res.ok) return;
+  if (res.bothReady) {
+    clearInterval(waitTimer);
+    gameState_v2 = res.state;
+    // Noms dans l'interface
+    document.getElementById("name-north").textContent = "♟ " + (res.north || "Nord");
+    document.getElementById("name-south").textContent = "♟ " + (res.south || "Sud");
+    document.getElementById("lbl-north").textContent  = "← " + (res.north || "Nord") + " →";
+    document.getElementById("lbl-south").textContent  = "← " + (res.south || "Sud") + " →";
+    showScreen("game");
+    gameReady = true;
+    legalMoves_v2 = getLegalMoves(gameState_v2);
+    renderGame();
+    startPolling();
+  }
+}
+
+function cancelWaiting() {
+  clearInterval(waitTimer);
+  showScreen("lobby");
+}
+
+// ---- POLLING AJAX ----
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(pollState, POLL_INTERVAL);
+}
+
+async function pollState() {
+  const res = await ajax({ action: "state", code: gameCode });
+  if (!res.ok) return;
+
+  if (!gameReady && res.bothReady) {
+    gameReady = true;
+    document.getElementById("name-north").textContent = "♟ " + (res.north || "Nord");
+    document.getElementById("name-south").textContent = "♟ " + (res.south || "Sud");
+  }
+
+  // Mettre à jour l'état si le serveur a un état plus récent
+  if (res.lastMove > lastMoveTs && res.state) {
+    // Si un coup adverse est enregistré (pendingMove)
+    if (res.state.pendingMove && res.state.pendingMove.player !== myRole) {
+      // Appliquer le coup adverse localement
+      applyRemoteMove(res.state.pendingMove, res.state);
+    } else {
+      // Synchroniser l'état
+      if (res.state.moveNumber > (gameState_v2 ? gameState_v2.moveNumber : -1)) {
+        gameState_v2 = res.state;
+        legalMoves_v2 = getLegalMoves(gameState_v2);
+        renderGame();
+        lastMoveTs = res.lastMove;
+      }
+    }
+  }
+}
+
+async function applyRemoteMove(pendingMove, serverState) {
+  // Recalculer localement le coup adverse
+  const localState = cloneState(gameState_v2 || serverState);
+  const result = applyMove(localState, pendingMove);
+  if (!result.ok) return;
+  gameState_v2 = result.state;
+
+  // Envoyer le nouvel état calculé au serveur
+  await ajax({ action: "commit", code: gameCode, state: gameState_v2 });
+  lastMoveTs = Date.now();
+  legalMoves_v2 = getLegalMoves(gameState_v2);
+  renderGame();
+  if (gameState_v2.status === "ended") {
+    setTimeout(() => showEndModal_v2(), 700);
+  }
+}
+
+// ---- JOUER UN COUP ----
+async function handlePitClick_v2(player, pitIndex) {
+  if (!gameState_v2 || gameState_v2.status !== "playing") return;
+  if (player !== myRole) { setMsg("Ce n'est pas votre camp !", "error"); return; }
+  if (player !== gameState_v2.currentPlayer) { setMsg("Ce n'est pas votre tour.", "wait"); return; }
+
+  const isLegal = legalMoves_v2.some(m => m.player === player && m.pitIndex === pitIndex);
+  if (!isLegal) { setMsg("Case non jouable.", "error"); return; }
+
+  // Envoyer le coup au serveur
+  const res = await ajax({ action: "move", code: gameCode, player, pitIndex });
+  if (!res.ok) { setMsg(res.error, "error"); return; }
+
+  // Appliquer localement
+  const result = applyMove(gameState_v2, { player, pitIndex });
+  if (!result.ok) { setMsg(result.error, "error"); return; }
+
+  gameState_v2 = result.state;
+
+  // Valider sur le serveur
+  await ajax({ action: "commit", code: gameCode, state: gameState_v2 });
+  lastMoveTs = Date.now();
+  legalMoves_v2 = getLegalMoves(gameState_v2);
+  renderGame();
+
+  if (gameState_v2.status === "ended") {
+    setTimeout(() => showEndModal_v2(), 700);
+  }
+}
+
+// ---- RENDU ----
+function renderGame() {
+  if (!gameState_v2) return;
+  renderRowV2("north");
+  renderRowV2("south");
+
+  document.getElementById("val-north").textContent = gameState_v2.scores.north;
+  document.getElementById("val-south").textContent = gameState_v2.scores.south;
+
+  const active = gameState_v2.currentPlayer;
+  document.getElementById("sc-north").classList.toggle("active", active === "north" && gameState_v2.status === "playing");
+  document.getElementById("sc-south").classList.toggle("active", active === "south" && gameState_v2.status === "playing");
+
+  // Bannière de tour
+  const banner = document.getElementById("turn-banner");
+  if (gameState_v2.status === "ended") {
+    banner.innerHTML = "⛳ Partie terminée";
+    setMsg("Partie terminée !", "win");
+  } else if (active === myRole) {
+    banner.innerHTML = `🎯 C'est <strong style="color:${PLAYER_COLORS_V2[myRole]}">votre tour</strong> de jouer !`;
+    setMsg("Sélectionnez une case surlignée pour jouer.", "info");
+  } else {
+    banner.innerHTML = `⏳ En attente du joueur <strong style="color:${PLAYER_COLORS_V2[active]}">${PLAYER_NAMES_V2[active]}</strong>…`;
+    setMsg("L'adversaire réfléchit…", "wait");
+  }
+}
+
+function renderRowV2(player) {
+  const container = document.getElementById(`row-${player}`);
+  container.innerHTML = "";
+  const indices = player === "north" ? [6,5,4,3,2,1,0] : [0,1,2,3,4,5,6];
+  for (const pitIndex of indices) {
+    const seeds = gameState_v2.board[player][pitIndex];
+    const isMyPit = player === myRole;
+    const isLegal = isMyPit && legalMoves_v2.some(m => m.player === player && m.pitIndex === pitIndex);
+    const isGranary = seeds > 13;
+    const div = document.createElement("div");
+    div.className = "pit";
+    if (seeds === 0) div.classList.add("empty");
+    if (isGranary) div.classList.add("granary");
+    if (isLegal && gameState_v2.currentPlayer === myRole) div.classList.add("legal");
+    if (isMyPit && !isLegal && seeds > 0 && gameState_v2.currentPlayer === myRole) div.classList.add("disabled");
+    div.innerHTML = `<span class="seed-count">${seeds}</span><span class="pit-label">${player==="north"?"N":"S"}${pitIndex}</span>`;
+    div.addEventListener("click", () => handlePitClick_v2(player, pitIndex));
+    container.appendChild(div);
+  }
+}
+
+// ---- FIN DE PARTIE ----
+function showEndModal_v2() {
+  const { winner, scores } = gameState_v2;
+  const reasonMap = {
+    score_40: "Un joueur a atteint 40 graines.",
+    low_board: "Moins de 10 graines sur le tablier.",
+    solidarity_impossible: "Impossible de nourrir l'adversaire.",
+    no_legal_move: "Aucun coup légal."
+  };
+  if (winner === "draw") {
+    document.getElementById("modal-winner").innerHTML = "<strong>Match Nul !</strong>";
+  } else {
+    document.getElementById("modal-winner").innerHTML =
+      `Victoire de <strong style="color:${PLAYER_COLORS_V2[winner]}">${PLAYER_NAMES_V2[winner]}</strong> !`;
+  }
+  document.getElementById("modal-scores").textContent =
+    `Nord : ${gameState_v2.scores.north} pts — Sud : ${gameState_v2.scores.south} pts`;
+  document.getElementById("modal-reason").textContent = reasonMap[gameState_v2.reason] || "";
+  document.getElementById("modal-overlay").classList.add("show");
+  clearInterval(pollTimer);
+}
+
+// ---- UTILS UI ----
+function showScreen(name) {
+  document.getElementById("screen-lobby").style.display   = name==="lobby"   ? "block" : "none";
+  document.getElementById("screen-waiting").style.display = name==="waiting" ? "block" : "none";
+  document.getElementById("screen-game").style.display    = name==="game"    ? "flex"  : "none";
+}
+
+function showLobbyError(msg) {
+  document.getElementById("lobby-error").textContent = msg;
+}
+
+function setMsg(html, type="info") {
+  const el = document.getElementById("message");
+  el.innerHTML = html; el.className = type;
+}
+
+function setPing(ok) {
+  document.getElementById("ping-dot").className = "ping-dot " + (ok ? "green" : "red");
+  document.getElementById("ping-text").textContent = ok ? "Connecté" : "Hors ligne";
+}
+
+function copyCode() {
+  if (gameCode) {
+    navigator.clipboard.writeText(gameCode).then(() => setMsg("Code copié : " + gameCode, "action"));
+  }
+}
+
+function showRules_() {
+  alert("RÈGLES DU SONGHO\n\n🎯 But : 40 graines capturées.\n📋 Tablier : 2×7 cases, 5 graines.\n🔄 Choisissez une case non vide.\n✅ Capture : dernière graine chez l'adversaire avec 2–4 graines.\n⛓ Prise à la chaîne possible.\n🌾 Grenier : case > 13 graines.\n🤝 Solidarité : nourrir le camp vide.");
+}
+
+// ---- INIT ----
+showScreen("lobby");
+</script>
+</body>
+</html>
